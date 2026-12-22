@@ -1,8 +1,24 @@
 # Project Rules: maqueen-v3-baremetal-sim
 
-## Architecture
-- `src/app_main.c`, `src/maqueen_v3.c`, and `src/matrix_tof.c` MUST NOT include platform headers or `#ifdef SIM`.
-- All hardware access MUST go through `include/hal.h`.
+## 3-Layer Architecture & Guardrails (Enforced)
+This repository strictly enforces register isolation and HAL protection via:
+- `PreToolUse` hook (`.agents/hooks.json` → `scripts/pre_tool_hook.py`)
+- Build checks (`Makefile` `check`)
+- Git `pre-commit` framework (`.pre-commit-config.yaml` → `scripts/guardrail_check.py`)
+
+Layer rules:
+1. **Layer 1 — HAL (`include/hal.h`, `include/hal_*.h`, `target/**`)**:
+   - **PROTECTED**: AI must never modify these files (`PreToolUse` always denies). Only humans edit HAL directly.
+   - Only layer allowed to access MCU MMIO registers, `volatile`, inline assembly, or platform headers.
+2. **Layer 2 — Drivers (`src/maqueen_v3.c`, `src/matrix_tof.c`, `src/drivers/**`, `src/drv_*.c`, matching headers in `include/`)**:
+   - May call `include/hal.h` APIs (`hal_i2c_*`, `hal_gpio_*`, `hal_init`, `hal_delay_*`, `hal_millis`, `hal_micros`).
+   - MUST NOT touch MCU MMIO registers, integer↔pointer casts, `volatile`, inline asm, pointer-punning unions, local `extern` declarations, hardware `#pragma`/`__attribute__((section|interrupt|naked|isr))`, platform `#ifdef`s (`SIM`, `NRF52*`, `__arm__`, etc.), or OS/vendor `<include>` headers (`<stdio.h>`, `<nrf*.h>`, etc.).
+3. **Layer 3 — Application (`src/app_main.c` and all other `src/**` / `include/**` by default)**:
+   - Inherits all Layer 2 restrictions.
+   - MUST NOT call or reference low-level HAL bus/GPIO/init symbols (`hal_i2c_*`, `hal_gpio_*`, `hal_init`, `HAL_PIN_*`, `HAL_GPIO_*`). Only driver APIs and timing APIs (`hal_delay_ms`, `hal_delay_us`, `hal_millis`, `hal_micros`) are permitted.
+
+Guardrail core (`.agents/hooks.json`, `scripts/pre_tool_hook.py`, `.pre-commit-config.yaml`) MUST NOT be modified by AI. Never use `git commit --no-verify`.
+
 - Target hardware: DFRobot Maqueen Plus V3 (MBT0050) + micro:bit V2 (nRF52833).
 
 ## I2C Bus Map (micro:bit V2: SCL = P0.26 / P19, SDA = P1.00 / P20)
@@ -17,7 +33,9 @@
    - Request frame: [0x55, len_hi, len_lo, cmd, args...]
    - NOTE: Verify exact command IDs (`TOF_CMD_*` in `include/matrix_tof.h`) and V3 PID/intersection registers against `DFRobot/DFRobot_MatrixLidar` and `DFRobot/pxt-DFRobot_MaqueenPlus_v20` before flashing real hardware.
 
-## Build & Run
+## Build & Check
+- Verify 3-layer static analysis: `make check`
+- Self-test guardrails: `python3 scripts/test_guardrails.py`
 - Simulator: `make sim && ./build/sim/maqueen_v3_sim`
 - Firmware:  `make fw` (outputs `build/fw/maqueen_v3.hex`)
 - Clean:     `make clean`

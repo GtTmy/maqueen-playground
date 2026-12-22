@@ -46,4 +46,19 @@
   make clean
   ```
 
+## AI 組み込みガードレール（3層分離 & HAL の AI 変更禁止）
+
+生成 AI による組み込みコード変更に対して、**HAL レイヤ以外からのレジスタ直接アクセス禁止**と **AI による HAL 変更禁止**をツール実行前・ビルド時・コミット時に強制します（詳細は [adr/0001-hal-guardrails-and-auth.md](adr/0001-hal-guardrails-and-auth.md)）。
+
+- **3層分離静的解析（`scripts/guardrail_check.py`）**
+  - **Layer 1（HAL）**: `include/hal.h`, `include/hal_*.h`, `target/**` — MMIO / `volatile` / インラインアセンブリ許可。`PreToolUse` により AI からの編集・シェル変更を常に禁止（人間は通常通り編集・コミット可能）。
+  - **Layer 2（Driver）**: `src/maqueen_v3.c`, `src/matrix_tof.c`, `src/drivers/**`, `src/drv_*.c` — `hal.h` API 経由のみ許可。MMIO・整数↔ポインタ変換・`volatile`・`asm`・ポインタ `union`・ローカル `extern`・ハードウェア系 `#pragma`/`__attribute__`・プラットフォーム `#ifdef`・OS/ベンダヘッダは禁止（`<string.h>`, `<math.h>`, `__attribute__((unused))` 等の一般的な C 記述は許可）。
+  - **Layer 3（App）**: その他の `src/**`, `include/**` — Layer 2 の制限に加え、`hal_i2c_*` / `hal_gpio_*` / `hal_init` 等の低レベル HAL 参照を禁止（時間 API `hal_delay_*`, `hal_millis`, `hal_micros` とドライバ API のみ許可）。
+- **ガードレール検証・テスト・フック導入**
+  ```sh
+  make install-hooks                 # 初回: pre-commit フレームワークでフックをインストール
+  make check                         # 3層静的解析 (Lex + Clang AST + nm)
+  python3 scripts/test_guardrails.py # 静的解析・PreToolUse の自動テスト
+  ```
+
 > **注意**: 実機へ書き込む前に、`include/matrix_tof.h` の `TOF_CMD_*` コマンド ID や V3 の各種レジスタ定義を DFRobot の公式ライブラリ（`DFRobot_MatrixLidar` / `pxt-DFRobot_MaqueenPlus_v20`）と照合してください。

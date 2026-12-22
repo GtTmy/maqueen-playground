@@ -17,3 +17,7 @@ build/
 *.swp
 *~
 compile_commands.json
+
+# Python
+__pycache__/
+*.py[cod]

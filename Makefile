@@ -1,10 +1,19 @@
 BUILD_DIR := build
-COMMON_SRCS := src/maqueen_v3.c src/matrix_tof.c src/app_main.c
+COMMON_SRCS := $(sort $(wildcard src/*.c) $(wildcard src/drivers/*.c))
+HEADERS := $(sort $(wildcard include/*.h) $(wildcard include/drivers/*.h))
 INCLUDES := -Iinclude
 
 # --- Host Simulator ---
+ifneq ($(wildcard /Library/Developer/CommandLineTools/usr/bin/clang),)
+HOST_CC ?= /Library/Developer/CommandLineTools/usr/bin/clang
+ifneq ($(wildcard /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk),)
+HOST_SYSROOT_FLAGS := -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+endif
+else
 HOST_CC ?= cc
-HOST_CFLAGS := -std=c11 -Wall -Wextra -O2 -g $(INCLUDES)
+HOST_SYSROOT_FLAGS :=
+endif
+HOST_CFLAGS := -std=c11 -Wall -Wextra -O2 -g $(HOST_SYSROOT_FLAGS) $(INCLUDES)
 SIM_SRCS := $(COMMON_SRCS) target/sim/hal_sim.c
 SIM_BIN := $(BUILD_DIR)/sim/maqueen_v3_sim
 
@@ -23,25 +32,32 @@ FW_SRCS := $(COMMON_SRCS) target/nrf52833/hal_nrf52833.c target/nrf52833/startup
 FW_ELF := $(BUILD_DIR)/fw/maqueen_v3.elf
 FW_HEX := $(BUILD_DIR)/fw/maqueen_v3.hex
 
-.PHONY: all sim fw clean
+.PHONY: all sim fw clean check install-hooks
 
 all: sim
 
+check:
+	@python3 scripts/guardrail_check.py --mode full
+
 sim: $(SIM_BIN)
 
-$(SIM_BIN): $(SIM_SRCS) include/hal.h include/maqueen_v3.h include/matrix_tof.h
+$(SIM_BIN): check $(SIM_SRCS) $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(HOST_CFLAGS) $(SIM_SRCS) -lm -o $@
 
 fw: $(FW_HEX)
 
-$(FW_ELF): $(FW_SRCS) include/hal.h include/maqueen_v3.h include/matrix_tof.h target/nrf52833/nrf52833.ld
+$(FW_ELF): check $(FW_SRCS) $(HEADERS) target/nrf52833/nrf52833.ld
 	@mkdir -p $(dir $@)
 	$(ARM_CC) $(ARM_CFLAGS) $(FW_SRCS) $(ARM_LDFLAGS) -o $@
 	$(ARM_SIZE) $@
 
 $(FW_HEX): $(FW_ELF)
 	$(ARM_OBJCOPY) -O ihex $< $@
+
+install-hooks:
+	@pre-commit install
+	@echo "[Hooks] Installed pre-commit hook via pre-commit framework"
 
 clean:
 	rm -rf $(BUILD_DIR)

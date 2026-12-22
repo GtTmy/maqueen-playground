@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: embedded-3layer-guardrail
+        name: 3-layer embedded static analysis (Lex + Clang AST + nm)
+        entry: python3 scripts/guardrail_check.py --mode full
+        language: system
+        pass_filenames: false
+        files: ^(include|src)/.*\.(c|h)$
